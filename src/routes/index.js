@@ -2,6 +2,7 @@ import { Router } from "express";
 import { connectDB } from "../config/db.js";
 import { sendResponse } from "../utils/apiResponse.js";
 import servicesRoutes from "./services/index.js";
+import bookingsRoutes from "./bookings/index.js";
 
 const router = Router();
 
@@ -17,5 +18,6 @@ router.get("/health", async (_req, res) => {
 });
 
 router.use("/services", servicesRoutes);
+router.use("/bookings", bookingsRoutes);
 
 export default router;
