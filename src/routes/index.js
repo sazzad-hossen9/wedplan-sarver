@@ -4,6 +4,7 @@ import { sendResponse } from "../utils/apiResponse.js";
 import servicesRoutes from "./services/index.js";
 import bookingsRoutes from "./bookings/index.js";
 import statsRoutes from "./stats/index.js";
+import adminRoutes from "./admin/index.js";
 
 const router = Router();
 
@@ -21,5 +22,6 @@ router.get("/health", async (_req, res) => {
 router.use("/services", servicesRoutes);
 router.use("/bookings", bookingsRoutes);
 router.use("/stats", statsRoutes);
+router.use("/admin", adminRoutes);
 
 export default router;
