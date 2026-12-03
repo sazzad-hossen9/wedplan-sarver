@@ -5,6 +5,7 @@ import servicesRoutes from "./services/index.js";
 import bookingsRoutes from "./bookings/index.js";
 import statsRoutes from "./stats/index.js";
 import adminRoutes from "./admin/index.js";
+import usersRoutes from "./users/index.js";
 
 const router = Router();
 
@@ -19,6 +20,7 @@ router.get("/health", async (_req, res) => {
   });
 });
 
+router.use("/users", usersRoutes);
 router.use("/services", servicesRoutes);
 router.use("/bookings", bookingsRoutes);
 router.use("/stats", statsRoutes);
