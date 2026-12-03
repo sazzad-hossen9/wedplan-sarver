@@ -3,10 +3,18 @@ import cors from "cors";
 import { env } from "./config/env.js";
 import { connectDB } from "./config/db.js";
 import routes from "./routes/index.js";
+import { handleStripeWebhook } from "./routes/payments/webhook.js";
 import { notFound } from "./middleware/notFound.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 
 const app = express();
+
+// Stripe webhook MUST be registered BEFORE express.json() to preserve raw Buffer body
+app.post(
+  "/api/webhooks/stripe",
+  express.raw({ type: "application/json" }),
+  handleStripeWebhook,
+);
 
 const corsOptions = {
   origin(origin, callback) {
