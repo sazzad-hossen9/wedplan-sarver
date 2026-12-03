@@ -6,6 +6,7 @@ import bookingsRoutes from "./bookings/index.js";
 import statsRoutes from "./stats/index.js";
 import adminRoutes from "./admin/index.js";
 import usersRoutes from "./users/index.js";
+import uploadRoutes from "./upload/index.js";
 
 const router = Router();
 
@@ -25,5 +26,6 @@ router.use("/services", servicesRoutes);
 router.use("/bookings", bookingsRoutes);
 router.use("/stats", statsRoutes);
 router.use("/admin", adminRoutes);
+router.use("/upload", uploadRoutes);
 
 export default router;
