@@ -172,7 +172,7 @@ async function seedPlatform() {
     customers[spec.key] = await upsertBetterAuthUser(db, spec, passwordHash);
   }
 
-  // 14 wedding services across all 6 categories (each vendor <= 3 active services)
+  // 15 wedding services across all 6 categories (every Free vendor <= 3 active slots)
   const serviceSpecs = [
     // Photography & Videography (2 approved + 1 pending)
     {
@@ -350,6 +350,21 @@ async function seedPlatform() {
       status: "approved",
       isActive: true,
     },
+    {
+      vendorKey: "style",
+      serviceName: "Bridal Party Hair & Editorial Styling Suite",
+      category: "Makeup & Styling",
+      description:
+        "Dedicated bridal suite hair styling and touch-up artistry for the bride and up to five bridesmaids, featuring textured botanical updos, Hollywood waves, and clip-in styling.",
+      price: 1120,
+      location: "Miami, FL",
+      images: [
+        "/images/services/makeup-2.jpg",
+        "/images/services/makeup-3.jpg",
+      ],
+      status: "pending",
+      isActive: true,
+    },
 
     // Wedding Fashion (2 approved)
     {
@@ -383,6 +398,20 @@ async function seedPlatform() {
       isActive: true,
     },
   ];
+
+  // Enforce Free plan max 3 active non-rejected services per vendor in seed data
+  const activeCountByVendor = {};
+  for (const spec of serviceSpecs) {
+    if (spec.isActive && spec.status !== "rejected") {
+      activeCountByVendor[spec.vendorKey] =
+        (activeCountByVendor[spec.vendorKey] || 0) + 1;
+      if (activeCountByVendor[spec.vendorKey] > 3) {
+        throw new Error(
+          `Seed violates Free plan limit (max 3 active services) for vendor "${spec.vendorKey}"`,
+        );
+      }
+    }
+  }
 
   const insertedServices = [];
   for (const spec of serviceSpecs) {
@@ -509,3 +538,4 @@ seedPlatform()
   .finally(async () => {
     await closeDB();
   });
+

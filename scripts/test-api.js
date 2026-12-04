@@ -417,13 +417,26 @@ async function runTests() {
     assert.equal((await api("/users/me", { token: custBToken })).status, 403);
     console.log("PASS: Blocked user immediately rejected with 403");
 
-    // 10. Stripe webhook rejects missing signature with 400
+    // 10. Stripe webhook rejects unsigned requests (400) and refuses invalid/unconfigured webhook secret
     const badWebhook = await api("/api/webhooks/stripe", {
       method: "POST",
       body: { type: "checkout.session.completed" },
     });
     assert.equal(badWebhook.status, 400);
-    console.log("PASS: Stripe webhook rejects unsigned requests");
+
+    const signedWebhookRes = await fetch(`${baseUrl}/api/webhooks/stripe`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "stripe-signature": "t=12345,v1=invalid",
+      },
+      body: JSON.stringify({ type: "checkout.session.completed" }),
+    });
+    assert.ok(
+      signedWebhookRes.status === 400 || signedWebhookRes.status === 503,
+      `Expected 400 or 503 from Stripe webhook, got ${signedWebhookRes.status}`,
+    );
+    console.log("PASS: Stripe webhook rejects unsigned/invalid or unconfigured requests");
 
     // 11. Stats endpoints return expected shapes
     const [adminStats, vendorStats, custStats] = await Promise.all([
@@ -461,3 +474,4 @@ runTests().catch((err) => {
   console.error("TEST SUITE FAILED:", err);
   process.exit(1);
 });
+
