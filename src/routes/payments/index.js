@@ -33,7 +33,6 @@ router.post(
 
     const sessionParams = {
       mode: "subscription",
-      payment_method_types: ["card"],
       client_reference_id: req.user.id,
       line_items: [
         {
@@ -196,3 +195,4 @@ router.post(
 );
 
 export default router;
+
