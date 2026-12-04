@@ -43,6 +43,7 @@ async function resolveVendorObjectId(metadataVendorId, stripeCustomerId, stripeS
 export async function handleStripeWebhook(req, res) {
   const sig = req.headers["stripe-signature"];
   if (!sig) {
+    console.warn("[Stripe Webhook] Rejected (400): Missing stripe-signature header");
     return res.status(400).json({
       success: false,
       message: "Missing stripe-signature header",
@@ -50,6 +51,9 @@ export async function handleStripeWebhook(req, res) {
   }
 
   if (!env.STRIPE_WEBHOOK_SECRET) {
+    console.error(
+      "[Stripe Webhook] Rejected (503): STRIPE_WEBHOOK_SECRET is not set in server .env",
+    );
     return res.status(503).json({
       success: false,
       message: "Stripe webhook secret is not configured on the server",
@@ -71,6 +75,7 @@ export async function handleStripeWebhook(req, res) {
   }
 
   await connectDB();
+  console.log(`[Stripe Webhook] Verified event ${event.id} (${event.type})`);
 
   try {
     switch (event.type) {
@@ -145,6 +150,9 @@ export async function handleStripeWebhook(req, res) {
               updatedAt: new Date(),
             },
           },
+        );
+        console.log(
+          `[Stripe Webhook] Activated Premium for vendor ${vendorId.toString()} (session ${session.id})`,
         );
         break;
       }
@@ -313,3 +321,4 @@ export async function handleStripeWebhook(req, res) {
 
   return res.status(200).json({ received: true });
 }
+
