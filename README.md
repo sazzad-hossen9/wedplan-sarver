@@ -4,8 +4,8 @@ Backend REST API for **WedPlan**, a role-based wedding planning platform connect
 
 ## Links
 
-- **Live Website:** `[LIVE_WEBSITE_URL — replace after Vercel deployment]`
-- **Live API:** `[LIVE_API_URL — replace after Vercel deployment]`
+- **Live Website:** https://wedplan-client-app-pi.vercel.app
+- **Live API:** https://wedplan-server-api-six.vercel.app
 - **Client Repository:** https://github.com/sazzad-hossen9/wedplan-client
 - **Server Repository:** https://github.com/sazzad-hossen9/wedplan-server
 
