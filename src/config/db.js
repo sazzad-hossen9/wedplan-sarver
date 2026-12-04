@@ -3,17 +3,21 @@ import { env } from "./env.js";
 
 export const DB_NAME = env.DB_NAME;
 
-const client = new MongoClient(env.DB_URI, {
-  maxPoolSize: 10,
-});
+const globalCache = globalThis.__wedplanMongoCache || {
+  client: new MongoClient(env.DB_URI, {
+    maxPoolSize: 10,
+  }),
+  connectPromise: null,
+  indexesEnsured: false,
+};
+globalThis.__wedplanMongoCache = globalCache;
 
-let connectPromise = null;
-let indexesEnsured = false;
+const client = globalCache.client;
 let db = client.db(DB_NAME);
 
 export async function ensureIndexes() {
-  if (indexesEnsured) return;
-  indexesEnsured = true;
+  if (globalCache.indexesEnsured) return;
+  globalCache.indexesEnsured = true;
   await Promise.all([
     servicesCollection.createIndex({ vendorId: 1, createdAt: -1 }),
     servicesCollection.createIndex({ status: 1, isActive: 1, category: 1, price: 1 }),
@@ -29,8 +33,8 @@ export async function ensureIndexes() {
 }
 
 export async function connectDB() {
-  if (!connectPromise) {
-    connectPromise = client
+  if (!globalCache.connectPromise) {
+    globalCache.connectPromise = client
       .connect()
       .then(async () => {
         db = client.db(DB_NAME);
@@ -39,12 +43,12 @@ export async function connectDB() {
         return db;
       })
       .catch((err) => {
-        connectPromise = null;
-        indexesEnsured = false;
+        globalCache.connectPromise = null;
+        globalCache.indexesEnsured = false;
         throw err;
       });
   }
-  return connectPromise;
+  return globalCache.connectPromise;
 }
 
 export function getDB() {
@@ -59,6 +63,7 @@ export const bookingsCollection = db.collection("bookings");
 export const transactionsCollection = db.collection("transactions");
 
 export async function closeDB() {
-  connectPromise = null;
+  globalCache.connectPromise = null;
+  globalCache.indexesEnsured = false;
   await client.close();
 }

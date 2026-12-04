@@ -4,8 +4,8 @@ Backend REST API for **WedPlan**, a role-based wedding planning platform connect
 
 ## Links
 
-- **Live Website:** _To be added after Vercel deployment (e.g., `https://wedplan.vercel.app`)_
-- **Live API:** _To be added after Vercel deployment (e.g., `https://wedplan-api.vercel.app`)_
+- **Live Website:** `[LIVE_WEBSITE_URL — replace after Vercel deployment]`
+- **Live API:** `[LIVE_API_URL — replace after Vercel deployment]`
 - **Client Repository:** https://github.com/sazzad-hossen9/wedplan-client
 - **Server Repository:** https://github.com/sazzad-hossen9/wedplan-server
 
@@ -52,7 +52,8 @@ Create a `.env` file in the server root (see `.env.example`). Never commit `.env
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret (`whsec_...`) for `/api/webhooks/stripe` |
 | `IMGBB_API_KEY` | Server-side ImgBB API key |
 | `ADMIN_EMAIL` | Admin account email used by `npm run seed:admin` |
-| `ADMIN_PASSWORD` | Admin account password used by `npm run seed:admin` (min 6 chars, 1 uppercase, 1 lowercase) |
+| `ADMIN_PASSWORD` | Admin account password used by `npm run seed:admin` (min 6 chars) |
+| `SEED_USER_PASSWORD` | Demo vendor/customer password used by `npm run seed:demo` (min 6 chars) |
 
 ## Installation & Running Locally
 
@@ -124,3 +125,4 @@ npm test
 ## Deployment (Vercel)
 
 Configured via `vercel.json` routing all requests to `src/index.js`. Set all environment variables above in Vercel Project Settings, configure `CLIENT_URL` and `BETTER_AUTH_URL` to your deployed frontend URL, and register `https://<your-api-domain>/api/webhooks/stripe` in the Stripe Dashboard with its production signing secret.
+
