@@ -11,7 +11,7 @@ import {
   verifyVendor,
 } from "../../middleware/auth.js";
 import { ApiError } from "../../utils/ApiError.js";
-import { sendResponse } from "../../utils/apiResponse.js";
+import { sendSuccess } from "../../utils/apiResponse.js";
 import {
   FREE_ACTIVE_SERVICE_LIMIT,
   isSubscriptionActive,
@@ -25,6 +25,7 @@ import {
 
 const router = Router();
 
+// Attach vendor details (name, businessName, premium badge) to each service
 export async function attachVendorInfo(services) {
   if (!services || services.length === 0) return [];
 
@@ -57,6 +58,8 @@ export async function attachVendorInfo(services) {
 
   return services.map((service) => {
     const v = vendorMap.get(service.vendorId?.toString());
+    const isPremium = v ? isSubscriptionActive(v) : false;
+
     return {
       ...service,
       _id: service._id.toString(),
@@ -68,49 +71,46 @@ export async function attachVendorInfo(services) {
             businessName: v.businessName || v.name || "",
             email: v.email || "",
             image: v.image || null,
-            isPremium: isSubscriptionActive(v),
-            subscriptionPlan: isSubscriptionActive(v) ? "premium" : "free",
+            isPremium,
+            subscriptionPlan: isPremium ? "premium" : "free",
           }
         : null,
     };
   });
 }
 
-async function getBlockedVendorObjectIds() {
+async function getBlockedVendorIds() {
   const blocked = await usersCollection
     .find({ role: "vendor", isBlocked: true }, { projection: { _id: 1 } })
     .toArray();
   return blocked.map((u) => u._id);
 }
 
-// Public: category list with counts of approved & active services
+// Public: list categories with live counts of approved & active services
 router.get("/categories", async (_req, res) => {
-  const blockedVendorIds = await getBlockedVendorObjectIds();
+  const blockedVendorIds = await getBlockedVendorIds();
   const match = { status: "approved", isActive: true };
   if (blockedVendorIds.length > 0) {
     match.vendorId = { $nin: blockedVendorIds };
   }
 
-  const agg = await servicesCollection
+  const grouped = await servicesCollection
     .aggregate([
       { $match: match },
       { $group: { _id: "$category", count: { $sum: 1 } } },
     ])
     .toArray();
 
-  const countMap = new Map(agg.map((item) => [item._id, item.count]));
+  const countMap = new Map(grouped.map((item) => [item._id, item.count]));
   const categories = SERVICE_CATEGORIES.map((name) => ({
     name,
     count: countMap.get(name) || 0,
   }));
 
-  return sendResponse(res, {
-    message: "Service categories retrieved successfully",
-    data: categories,
-  });
+  return sendSuccess(res, categories, "Service categories retrieved successfully");
 });
 
-// Public: list approved & active services with search, filter, and price sort
+// Public: browse approved & active services with search, filters, and price sorting
 router.get("/", async (req, res) => {
   const {
     search = "",
@@ -123,11 +123,9 @@ router.get("/", async (req, res) => {
     limit = "12",
   } = req.query;
 
-  const blockedVendorIds = await getBlockedVendorObjectIds();
-  const filter = {
-    status: "approved",
-    isActive: true,
-  };
+  // Step 1: Build query filter (only approved & active services from unblocked vendors)
+  const blockedVendorIds = await getBlockedVendorIds();
+  const filter = { status: "approved", isActive: true };
 
   if (blockedVendorIds.length > 0) {
     filter.vendorId = { $nin: blockedVendorIds };
@@ -157,12 +155,16 @@ router.get("/", async (req, res) => {
 
   const min = minPrice !== undefined && minPrice !== "" ? Number(minPrice) : null;
   const max = maxPrice !== undefined && maxPrice !== "" ? Number(maxPrice) : null;
-  if ((min !== null && Number.isFinite(min)) || (max !== null && Number.isFinite(max))) {
+  if (
+    (min !== null && Number.isFinite(min)) ||
+    (max !== null && Number.isFinite(max))
+  ) {
     filter.price = {};
     if (min !== null && Number.isFinite(min)) filter.price.$gte = min;
     if (max !== null && Number.isFinite(max)) filter.price.$lte = max;
   }
 
+  // Step 2: Apply sorting and pagination
   let sortOption = { createdAt: -1 };
   if (sort === "price_asc") {
     sortOption = { price: 1, createdAt: -1 };
@@ -186,19 +188,15 @@ router.get("/", async (req, res) => {
 
   const services = await attachVendorInfo(rawServices);
 
-  return sendResponse(res, {
-    message: "Services retrieved successfully",
-    data: services,
-    meta: {
-      total,
-      page: pageNum,
-      limit: limitNum,
-      totalPages: Math.max(1, Math.ceil(total / limitNum)),
-    },
+  return sendSuccess(res, services, "Services retrieved successfully", 200, {
+    total,
+    page: pageNum,
+    limit: limitNum,
+    totalPages: Math.max(1, Math.ceil(total / limitNum)),
   });
 });
 
-// Vendor: list own services (all statuses)
+// Vendor: list own services (pending, approved, and rejected)
 router.get("/mine", checkAuthenticatedUser, verifyVendor, async (req, res) => {
   const { status = "", search = "" } = req.query;
   const filter = { vendorId: req.user._id };
@@ -231,19 +229,15 @@ router.get("/mine", checkAuthenticatedUser, verifyVendor, async (req, res) => {
   const services = await attachVendorInfo(rawServices);
   const isPremium = isSubscriptionActive(req.user);
 
-  return sendResponse(res, {
-    message: "Vendor services retrieved successfully",
-    data: services,
-    meta: {
-      total: services.length,
-      activeCount,
-      maxActive: isPremium ? null : FREE_ACTIVE_SERVICE_LIMIT,
-      isPremium,
-    },
+  return sendSuccess(res, services, "Vendor services retrieved successfully", 200, {
+    total: services.length,
+    activeCount,
+    maxActive: isPremium ? null : FREE_ACTIVE_SERVICE_LIMIT,
+    isPremium,
   });
 });
 
-// Get service by ID (approved & active publicly; pending/rejected/inactive only for owner or admin)
+// Public / Owner / Admin: get one service by ID
 router.get("/:id", optionalAuth, async (req, res) => {
   const serviceId = parseObjectId(req.params.id, "service ID");
   const service = await servicesCollection.findOne({ _id: serviceId });
@@ -252,28 +246,24 @@ router.get("/:id", optionalAuth, async (req, res) => {
     throw new ApiError(404, "Service not found");
   }
 
-  const isOwner =
-    req.user && service.vendorId?.toString() === req.user.id;
+  const isOwner = req.user && service.vendorId?.toString() === req.user.id;
   const isAdmin = req.user && req.user.role === "admin";
-  const isPubliclyVisible =
-    service.status === "approved" && service.isActive === true;
+  const isPublic = service.status === "approved" && service.isActive === true;
 
-  if (!isPubliclyVisible && !isOwner && !isAdmin) {
+  if (!isPublic && !isOwner && !isAdmin) {
     throw new ApiError(404, "Service is not currently available");
   }
 
   const [enriched] = await attachVendorInfo([service]);
-
-  return sendResponse(res, {
-    message: "Service retrieved successfully",
-    data: enriched,
-  });
+  return sendSuccess(res, enriched, "Service retrieved successfully");
 });
 
-// Vendor: create a new service (default status: pending)
+// Vendor: create a new service (starts in "pending" status for admin review)
 router.post("/", checkAuthenticatedUser, verifyVendor, async (req, res) => {
+  // Step 1: Validate input fields
   const clean = validateServiceInput(req.body, { partial: false });
 
+  // Step 2: Check Free plan active service limit (max 3 active services)
   const isPremium = isSubscriptionActive(req.user);
   if (!isPremium) {
     const activeCount = await servicesCollection.countDocuments({
@@ -289,8 +279,9 @@ router.post("/", checkAuthenticatedUser, verifyVendor, async (req, res) => {
     }
   }
 
+  // Step 3: Insert the new service
   const now = new Date();
-  const doc = {
+  const newService = {
     vendorId: req.user._id,
     serviceName: clean.serviceName,
     category: clean.category,
@@ -304,14 +295,12 @@ router.post("/", checkAuthenticatedUser, verifyVendor, async (req, res) => {
     updatedAt: now,
   };
 
-  const result = await servicesCollection.insertOne(doc);
-  const [enriched] = await attachVendorInfo([{ ...doc, _id: result.insertedId }]);
+  const result = await servicesCollection.insertOne(newService);
+  const [enriched] = await attachVendorInfo([
+    { ...newService, _id: result.insertedId },
+  ]);
 
-  return sendResponse(res, {
-    statusCode: 201,
-    message: "Service submitted for admin approval",
-    data: enriched,
-  });
+  return sendSuccess(res, enriched, "Service submitted for admin approval", 201);
 });
 
 // Vendor: update own service
@@ -368,14 +357,10 @@ router.patch("/:id", checkAuthenticatedUser, verifyVendor, async (req, res) => {
   );
 
   const [enriched] = await attachVendorInfo([updated]);
-
-  return sendResponse(res, {
-    message: "Service updated successfully",
-    data: enriched,
-  });
+  return sendSuccess(res, enriched, "Service updated successfully");
 });
 
-// Vendor: toggle service availability
+// Vendor: toggle active / paused availability for own service
 router.patch(
   "/:id/availability",
   checkAuthenticatedUser,
@@ -425,15 +410,15 @@ router.patch(
     );
 
     const [enriched] = await attachVendorInfo([updated]);
-
-    return sendResponse(res, {
-      message: `Service ${nextActive ? "activated" : "paused"} successfully`,
-      data: enriched,
-    });
+    return sendSuccess(
+      res,
+      enriched,
+      `Service ${nextActive ? "activated" : "paused"} successfully`,
+    );
   },
 );
 
-// Vendor: delete own service
+// Vendor: delete own service and cancel its pending bookings
 router.delete("/:id", checkAuthenticatedUser, verifyVendor, async (req, res) => {
   const serviceId = parseObjectId(req.params.id, "service ID");
   const existing = await servicesCollection.findOne({ _id: serviceId });
@@ -447,17 +432,16 @@ router.delete("/:id", checkAuthenticatedUser, verifyVendor, async (req, res) => 
   }
 
   await servicesCollection.deleteOne({ _id: serviceId, vendorId: req.user._id });
-
-  // Cancel any pending booking requests for the deleted service
   await bookingsCollection.updateMany(
     { serviceId, status: "pending" },
     { $set: { status: "cancelled", updatedAt: new Date() } },
   );
 
-  return sendResponse(res, {
-    message: "Service deleted successfully",
-    data: { id: serviceId.toString() },
-  });
+  return sendSuccess(
+    res,
+    { id: serviceId.toString() },
+    "Service deleted successfully",
+  );
 });
 
 export default router;

@@ -1,13 +1,13 @@
 import { Router } from "express";
 import { usersCollection } from "../../config/db.js";
 import { checkAuthenticatedUser } from "../../middleware/auth.js";
-import { sendResponse } from "../../utils/apiResponse.js";
+import { sendSuccess } from "../../utils/apiResponse.js";
 import { isSubscriptionActive } from "../../utils/subscription.js";
 import { validateProfileInput } from "../../utils/validators.js";
 
 const router = Router();
 
-function serializeProfile(user) {
+function formatUserProfile(user) {
   const isPremium = isSubscriptionActive(user);
   return {
     id: user._id.toString(),
@@ -24,29 +24,31 @@ function serializeProfile(user) {
   };
 }
 
-// Get authenticated user's live profile
+// Get logged-in user's live profile
 router.get("/me", checkAuthenticatedUser, async (req, res) => {
   const user = await usersCollection.findOne({ _id: req.user._id });
-  return sendResponse(res, {
-    message: "Profile retrieved successfully",
-    data: serializeProfile(user || req.user),
-  });
+  return sendSuccess(
+    res,
+    formatUserProfile(user || req.user),
+    "Profile retrieved successfully",
+  );
 });
 
-// Update authenticated user's editable profile fields (cannot change role/subscription/isBlocked)
+// Update logged-in user's profile (name, photo, and businessName for vendors)
 router.patch("/me", checkAuthenticatedUser, async (req, res) => {
-  const updateFields = validateProfileInput(req.body, req.user.role);
+  const updateData = validateProfileInput(req.body, req.user.role);
 
-  const updated = await usersCollection.findOneAndUpdate(
+  const updatedUser = await usersCollection.findOneAndUpdate(
     { _id: req.user._id },
-    { $set: { ...updateFields, updatedAt: new Date() } },
+    { $set: { ...updateData, updatedAt: new Date() } },
     { returnDocument: "after" },
   );
 
-  return sendResponse(res, {
-    message: "Profile updated successfully",
-    data: serializeProfile(updated),
-  });
+  return sendSuccess(
+    res,
+    formatUserProfile(updatedUser),
+    "Profile updated successfully",
+  );
 });
 
 export default router;

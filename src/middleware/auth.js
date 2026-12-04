@@ -9,24 +9,22 @@ const remoteJWKS = createRemoteJWKSet(
   new URL(`${env.BETTER_AUTH_URL}/api/auth/jwks`),
 );
 
-const validIssuersAndAudiences = Array.from(
+const validIssuers = Array.from(
   new Set([env.BETTER_AUTH_URL, ...env.ALLOWED_ORIGINS]),
 );
 
-async function verifyWithLocalDbJwks(token) {
+// Fallback to MongoDB jwks keys only if the remote JWKS endpoint cannot be reached
+async function verifyUsingDbJwks(token) {
   const docs = await jwksCollection.find({}).toArray();
   const keys = docs
     .map((doc) => {
       try {
-        const parsed =
+        const key =
           typeof doc.publicKey === "string"
             ? JSON.parse(doc.publicKey)
             : doc.publicKey;
-        if (!parsed) return null;
-        return {
-          ...parsed,
-          kid: parsed.kid || doc.id || doc._id?.toString(),
-        };
+        if (!key) return null;
+        return { ...key, kid: key.kid || doc.id || doc._id?.toString() };
       } catch {
         return null;
       }
@@ -34,54 +32,54 @@ async function verifyWithLocalDbJwks(token) {
     .filter(Boolean);
 
   if (keys.length === 0) {
-    throw new Error("No local JWKS keys available");
+    throw new Error("No local JWKS keys found");
   }
 
-  const localJWKS = createLocalJWKSet({ keys });
-  return jwtVerify(token, localJWKS, {
-    issuer: validIssuersAndAudiences,
-    audience: validIssuersAndAudiences,
+  return jwtVerify(token, createLocalJWKSet({ keys }), {
+    issuer: validIssuers,
+    audience: validIssuers,
   });
 }
 
-async function verifyJwtToken(token) {
+async function verifyToken(token) {
   try {
     return await jwtVerify(token, remoteJWKS, {
-      issuer: validIssuersAndAudiences,
-      audience: validIssuersAndAudiences,
+      issuer: validIssuers,
+      audience: validIssuers,
     });
   } catch (err) {
-    // Only fall back to MongoDB jwks collection on network/fetch failures,
-    // never on expired tokens or invalid signatures.
     const code = err?.code || "";
-    const isJwtRejection =
+    const isRejectedToken =
       code.startsWith("ERR_JWT_") ||
       code === "ERR_JWS_INVALID" ||
       code === "ERR_JWS_SIGNATURE_VERIFICATION_FAILED";
-    if (isJwtRejection) {
+
+    if (isRejectedToken) {
       throw err;
     }
-    return verifyWithLocalDbJwks(token);
+
+    return verifyUsingDbJwks(token);
   }
 }
 
-async function findLiveUser(payload) {
-  const rawId = payload.id || payload.sub;
+async function findUserFromPayload(payload) {
+  const userId = payload.id || payload.sub;
   let user = null;
 
-  if (rawId && ObjectId.isValid(rawId)) {
-    user = await usersCollection.findOne({ _id: new ObjectId(rawId) });
+  if (userId && ObjectId.isValid(userId)) {
+    user = await usersCollection.findOne({ _id: new ObjectId(userId) });
   }
-  if (!user && rawId) {
-    user = await usersCollection.findOne({ id: rawId });
+  if (!user && userId) {
+    user = await usersCollection.findOne({ id: userId });
   }
   if (!user && payload.email) {
     user = await usersCollection.findOne({ email: payload.email });
   }
+
   return user;
 }
 
-function serializeAuthUser(user, effectiveSub) {
+function buildReqUser(user, subInfo) {
   return {
     _id: user._id,
     id: user._id.toString(),
@@ -91,37 +89,40 @@ function serializeAuthUser(user, effectiveSub) {
     role: user.role || "customer",
     isBlocked: Boolean(user.isBlocked),
     businessName: user.businessName || "",
-    subscriptionPlan: effectiveSub.subscriptionPlan,
-    subscriptionExpiresAt: effectiveSub.subscriptionExpiresAt,
+    subscriptionPlan: subInfo.subscriptionPlan,
+    subscriptionExpiresAt: subInfo.subscriptionExpiresAt,
     stripeCustomerId: user.stripeCustomerId || null,
     stripeSubscriptionId: user.stripeSubscriptionId || null,
   };
 }
 
 export const checkAuthenticatedUser = async (req, _res, next) => {
+  // Step 1: Read Bearer token from Authorization header
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    throw new ApiError(401, "Unauthorized: Missing or malformed Bearer token");
+    throw new ApiError(401, "Unauthorized: No token provided");
   }
 
-  const token = authHeader.slice(7).trim();
+  const token = authHeader.split(" ")[1]?.trim();
   if (!token) {
-    throw new ApiError(401, "Unauthorized: Empty authentication token");
+    throw new ApiError(401, "Unauthorized: Empty token");
   }
 
+  // Step 2: Verify the JWT signature with Better Auth JWKS
   let payload;
   try {
-    const verified = await verifyJwtToken(token);
-    payload = verified.payload;
+    const result = await verifyToken(token);
+    payload = result.payload;
   } catch (err) {
-    const message =
+    const msg =
       err?.code === "ERR_JWT_EXPIRED"
         ? "Unauthorized: Token has expired"
-        : "Unauthorized: Invalid authentication token";
-    throw new ApiError(401, message);
+        : "Unauthorized: Invalid token";
+    throw new ApiError(401, msg);
   }
 
-  const user = await findLiveUser(payload);
+  // Step 3: Load the live user from MongoDB so block status & plan changes apply immediately
+  const user = await findUserFromPayload(payload);
   if (!user) {
     throw new ApiError(401, "Unauthorized: User account not found");
   }
@@ -133,8 +134,8 @@ export const checkAuthenticatedUser = async (req, _res, next) => {
     );
   }
 
-  const effectiveSub = await resolveEffectiveSubscription(user);
-  req.user = serializeAuthUser(user, effectiveSub);
+  const subInfo = await resolveEffectiveSubscription(user);
+  req.user = buildReqUser(user, subInfo);
   next();
 };
 
@@ -143,35 +144,39 @@ export const optionalAuth = async (req, _res, next) => {
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return next();
   }
-  const token = authHeader.slice(7).trim();
-  if (!token) {
-    return next();
-  }
+
+  const token = authHeader.split(" ")[1]?.trim();
+  if (!token) return next();
 
   try {
-    const { payload } = await verifyJwtToken(token);
-    const user = await findLiveUser(payload);
+    const { payload } = await verifyToken(token);
+    const user = await findUserFromPayload(payload);
     if (user && !user.isBlocked) {
-      const effectiveSub = await resolveEffectiveSubscription(user);
-      req.user = serializeAuthUser(user, effectiveSub);
+      const subInfo = await resolveEffectiveSubscription(user);
+      req.user = buildReqUser(user, subInfo);
     }
   } catch {
-    // Ignore invalid optional tokens; treat as unauthenticated
+    // Public route: ignore invalid optional token
   }
+
   next();
 };
 
-export const verifyRole = (allowedRoles) => {
+export const verifyRole = (roles) => {
   return (req, _res, next) => {
-    if (!req.user) {
+    const role = req.user?.role;
+
+    if (!role) {
       throw new ApiError(401, "Unauthorized: Authentication required");
     }
-    if (!allowedRoles.includes(req.user.role)) {
+
+    if (!roles.includes(role)) {
       throw new ApiError(
         403,
-        "Forbidden: You do not have permission to access this resource",
+        "Forbidden: You do not have the required role to access this resource",
       );
     }
+
     next();
   };
 };

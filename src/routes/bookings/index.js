@@ -11,7 +11,7 @@ import {
   verifyVendor,
 } from "../../middleware/auth.js";
 import { ApiError } from "../../utils/ApiError.js";
-import { sendResponse } from "../../utils/apiResponse.js";
+import { sendSuccess } from "../../utils/apiResponse.js";
 import { isSubscriptionActive } from "../../utils/subscription.js";
 import {
   BOOKING_STATUSES,
@@ -21,7 +21,8 @@ import {
 
 const router = Router();
 
-async function enrichBookings(bookings) {
+// Attach service, vendor, and customer info to each booking record
+async function attachBookingDetails(bookings) {
   if (!bookings || bookings.length === 0) return [];
 
   const serviceIds = Array.from(
@@ -125,8 +126,9 @@ async function enrichBookings(bookings) {
   });
 }
 
-// Create a booking request (authenticated customers only; blocks admins and self-booking)
+// Customer: submit a booking request for an approved wedding service
 router.post("/", checkAuthenticatedUser, async (req, res) => {
+  // Step 1: Only customers can book (block admins and vendor self-booking)
   if (req.user.role === "admin") {
     throw new ApiError(403, "Admins cannot submit booking requests");
   }
@@ -163,35 +165,35 @@ router.post("/", checkAuthenticatedUser, async (req, res) => {
     throw new ApiError(400, "This vendor is currently unavailable for bookings");
   }
 
-  // Prevent duplicate active booking request by same customer for same service & date
-  const duplicateByCustomer = await bookingsCollection.findOne({
+  // Step 2: Check for duplicate or already-accepted bookings on the same date
+  const duplicateRequest = await bookingsCollection.findOne({
     serviceId,
     customerId: req.user._id,
     eventDate,
     status: { $in: ["pending", "accepted"] },
   });
-  if (duplicateByCustomer) {
+  if (duplicateRequest) {
     throw new ApiError(
       409,
       "You already have an active booking request for this service on the selected date",
     );
   }
 
-  // Prevent booking a service on a date already accepted for another customer
-  const alreadyBooked = await bookingsCollection.findOne({
+  const dateTaken = await bookingsCollection.findOne({
     serviceId,
     eventDate,
     status: "accepted",
   });
-  if (alreadyBooked) {
+  if (dateTaken) {
     throw new ApiError(
       409,
       "This service is already booked on the selected date. Please choose another date.",
     );
   }
 
+  // Step 3: Save the booking with "pending" status
   const now = new Date();
-  const doc = {
+  const newBooking = {
     serviceId,
     vendorId: service.vendorId,
     customerId: req.user._id,
@@ -203,14 +205,12 @@ router.post("/", checkAuthenticatedUser, async (req, res) => {
     updatedAt: now,
   };
 
-  const result = await bookingsCollection.insertOne(doc);
-  const [enriched] = await enrichBookings([{ ...doc, _id: result.insertedId }]);
+  const result = await bookingsCollection.insertOne(newBooking);
+  const [enriched] = await attachBookingDetails([
+    { ...newBooking, _id: result.insertedId },
+  ]);
 
-  return sendResponse(res, {
-    statusCode: 201,
-    message: "Booking request submitted successfully",
-    data: enriched,
-  });
+  return sendSuccess(res, enriched, "Booking request submitted successfully", 201);
 });
 
 // Customer: list own bookings
@@ -231,16 +231,12 @@ router.get(
       .sort({ createdAt: -1 })
       .toArray();
 
-    const bookings = await enrichBookings(rawBookings);
-
-    return sendResponse(res, {
-      message: "Customer bookings retrieved successfully",
-      data: bookings,
-    });
+    const bookings = await attachBookingDetails(rawBookings);
+    return sendSuccess(res, bookings, "Customer bookings retrieved successfully");
   },
 );
 
-// Vendor: list booking requests for vendor's services
+// Vendor: list incoming booking requests for own services
 router.get(
   "/vendor",
   checkAuthenticatedUser,
@@ -258,16 +254,16 @@ router.get(
       .sort({ createdAt: -1 })
       .toArray();
 
-    const bookings = await enrichBookings(rawBookings);
-
-    return sendResponse(res, {
-      message: "Vendor booking requests retrieved successfully",
-      data: bookings,
-    });
+    const bookings = await attachBookingDetails(rawBookings);
+    return sendSuccess(
+      res,
+      bookings,
+      "Vendor booking requests retrieved successfully",
+    );
   },
 );
 
-// Get single booking detail (customer owner, vendor owner, or admin)
+// Customer / Vendor / Admin: view one booking
 router.get("/:id", checkAuthenticatedUser, async (req, res) => {
   const bookingId = parseObjectId(req.params.id, "booking ID");
   const booking = await bookingsCollection.findOne({ _id: bookingId });
@@ -276,20 +272,16 @@ router.get("/:id", checkAuthenticatedUser, async (req, res) => {
     throw new ApiError(404, "Booking not found");
   }
 
-  const isCustomerOwner = booking.customerId.toString() === req.user.id;
-  const isVendorOwner = booking.vendorId.toString() === req.user.id;
+  const isCustomer = booking.customerId.toString() === req.user.id;
+  const isVendor = booking.vendorId.toString() === req.user.id;
   const isAdmin = req.user.role === "admin";
 
-  if (!isCustomerOwner && !isVendorOwner && !isAdmin) {
+  if (!isCustomer && !isVendor && !isAdmin) {
     throw new ApiError(403, "Forbidden: You cannot view this booking");
   }
 
-  const [enriched] = await enrichBookings([booking]);
-
-  return sendResponse(res, {
-    message: "Booking retrieved successfully",
-    data: enriched,
-  });
+  const [enriched] = await attachBookingDetails([booking]);
+  return sendSuccess(res, enriched, "Booking retrieved successfully");
 });
 
 // Customer: cancel own pending booking
@@ -329,16 +321,12 @@ router.patch(
       throw new ApiError(400, "Booking is no longer pending");
     }
 
-    const [enriched] = await enrichBookings([updated]);
-
-    return sendResponse(res, {
-      message: "Booking request cancelled successfully",
-      data: enriched,
-    });
+    const [enriched] = await attachBookingDetails([updated]);
+    return sendSuccess(res, enriched, "Booking request cancelled successfully");
   },
 );
 
-// Vendor: accept or reject a pending booking request (one-time only)
+// Vendor: accept or reject a pending booking request (one-time decision)
 router.patch(
   "/:id/status",
   checkAuthenticatedUser,
@@ -396,12 +384,12 @@ router.patch(
       throw new ApiError(400, "Booking request was already processed");
     }
 
-    const [enriched] = await enrichBookings([updated]);
-
-    return sendResponse(res, {
-      message: `Booking request ${nextStatus} successfully`,
-      data: enriched,
-    });
+    const [enriched] = await attachBookingDetails([updated]);
+    return sendSuccess(
+      res,
+      enriched,
+      `Booking request ${nextStatus} successfully`,
+    );
   },
 );
 

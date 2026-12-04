@@ -3,11 +3,11 @@ import multer from "multer";
 import { env } from "../../config/env.js";
 import { checkAuthenticatedUser } from "../../middleware/auth.js";
 import { ApiError } from "../../utils/ApiError.js";
-import { sendResponse } from "../../utils/apiResponse.js";
+import { sendSuccess } from "../../utils/apiResponse.js";
 
 const router = Router();
 
-const ALLOWED_MIME_TYPES = new Set([
+const ALLOWED_TYPES = new Set([
   "image/jpeg",
   "image/jpg",
   "image/png",
@@ -15,12 +15,12 @@ const ALLOWED_MIME_TYPES = new Set([
   "image/gif",
 ]);
 
-function createUploader(maxBytes) {
+function makeUploader(maxBytes) {
   return multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: maxBytes },
     fileFilter(_req, file, cb) {
-      if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
+      if (!ALLOWED_TYPES.has(file.mimetype)) {
         return cb(
           new ApiError(
             400,
@@ -33,25 +33,21 @@ function createUploader(maxBytes) {
   });
 }
 
-const serviceUploader = createUploader(5 * 1024 * 1024); // 5MB
-const avatarUploader = createUploader(2 * 1024 * 1024); // 2MB
+const serviceUpload = makeUploader(5 * 1024 * 1024); // 5 MB
+const avatarUpload = makeUploader(2 * 1024 * 1024); // 2 MB
 
-async function uploadBufferToImgBB(file) {
+async function uploadToImgBB(file) {
   if (!env.IMGBB_API_KEY) {
-    throw new ApiError(
-      503,
-      "Image upload service is not configured on the server (missing IMGBB_API_KEY)",
-    );
+    throw new ApiError(503, "Image upload is not configured on the server");
   }
 
   if (!file || !file.buffer) {
     throw new ApiError(400, "No image file provided");
   }
 
-  const base64 = file.buffer.toString("base64");
   const body = new URLSearchParams();
   body.set("key", env.IMGBB_API_KEY);
-  body.set("image", base64);
+  body.set("image", file.buffer.toString("base64"));
 
   const response = await fetch("https://api.imgbb.com/1/upload", {
     method: "POST",
@@ -74,29 +70,21 @@ async function uploadBufferToImgBB(file) {
   };
 }
 
-// Authenticated upload (vendor service images, profile updates)
+// Logged-in user image upload (services & profile photos)
 router.post(
   "/",
   checkAuthenticatedUser,
-  serviceUploader.single("image"),
+  serviceUpload.single("image"),
   async (req, res) => {
-    const uploaded = await uploadBufferToImgBB(req.file);
-    return sendResponse(res, {
-      statusCode: 201,
-      message: "Image uploaded successfully",
-      data: uploaded,
-    });
+    const uploaded = await uploadToImgBB(req.file);
+    return sendSuccess(res, uploaded, "Image uploaded successfully", 201);
   },
 );
 
-// Public avatar upload for Sign Up (strictly 2MB max, image MIME only)
-router.post("/avatar", avatarUploader.single("image"), async (req, res) => {
-  const uploaded = await uploadBufferToImgBB(req.file);
-  return sendResponse(res, {
-    statusCode: 201,
-    message: "Profile image uploaded successfully",
-    data: uploaded,
-  });
+// Public avatar upload used during Sign Up (max 2 MB)
+router.post("/avatar", avatarUpload.single("image"), async (req, res) => {
+  const uploaded = await uploadToImgBB(req.file);
+  return sendSuccess(res, uploaded, "Profile image uploaded successfully", 201);
 });
 
 export default router;

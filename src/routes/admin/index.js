@@ -8,7 +8,7 @@ import {
 } from "../../config/db.js";
 import { checkAuthenticatedUser, verifyAdmin } from "../../middleware/auth.js";
 import { ApiError } from "../../utils/ApiError.js";
-import { sendResponse } from "../../utils/apiResponse.js";
+import { sendSuccess } from "../../utils/apiResponse.js";
 import { isSubscriptionActive } from "../../utils/subscription.js";
 import {
   SERVICE_STATUSES,
@@ -20,10 +20,11 @@ import { attachVendorInfo } from "../services/index.js";
 
 const router = Router();
 
+// All routes in this file require an authenticated Admin
 router.use(checkAuthenticatedUser, verifyAdmin);
 
 function formatAdminUser(u) {
-  const premium = isSubscriptionActive(u);
+  const isPremium = isSubscriptionActive(u);
   return {
     id: u._id.toString(),
     name: u.name || "",
@@ -32,25 +33,21 @@ function formatAdminUser(u) {
     role: u.role || "customer",
     isBlocked: Boolean(u.isBlocked),
     businessName: u.businessName || "",
-    subscriptionPlan: premium ? "premium" : "free",
+    subscriptionPlan: isPremium ? "premium" : "free",
     subscriptionExpiresAt: u.subscriptionExpiresAt || null,
-    isPremium: premium,
+    isPremium,
     createdAt: u.createdAt || null,
   };
 }
 
-// List all users with search & role filter
+// List all users with search, role, and active/blocked filter
 router.get("/users", async (req, res) => {
   const { search = "", role = "", status = "" } = req.query;
   const filter = {};
 
   if (typeof search === "string" && search.trim()) {
     const regex = new RegExp(escapeRegex(search.trim()), "i");
-    filter.$or = [
-      { name: regex },
-      { email: regex },
-      { businessName: regex },
-    ];
+    filter.$or = [{ name: regex }, { email: regex }, { businessName: regex }];
   }
 
   if (typeof role === "string" && USER_ROLES.includes(role.trim())) {
@@ -68,13 +65,14 @@ router.get("/users", async (req, res) => {
     .sort({ createdAt: -1 })
     .toArray();
 
-  return sendResponse(res, {
-    message: "Users retrieved successfully",
-    data: users.map(formatAdminUser),
-  });
+  return sendSuccess(
+    res,
+    users.map(formatAdminUser),
+    "Users retrieved successfully",
+  );
 });
 
-// Get single user details with activity counts
+// Get one user's details and counts
 router.get("/users/:id", async (req, res) => {
   const userId = parseObjectId(req.params.id, "user ID");
   const user = await usersCollection.findOne({ _id: userId });
@@ -91,9 +89,9 @@ router.get("/users/:id", async (req, res) => {
       transactionsCollection.countDocuments({ vendorId: userId }),
     ]);
 
-  return sendResponse(res, {
-    message: "User details retrieved successfully",
-    data: {
+  return sendSuccess(
+    res,
+    {
       ...formatAdminUser(user),
       stats: {
         servicesCount,
@@ -102,10 +100,11 @@ router.get("/users/:id", async (req, res) => {
         transactionsCount,
       },
     },
-  });
+    "User details retrieved successfully",
+  );
 });
 
-// Block or unblock a user
+// Block or unblock a customer or vendor
 router.patch("/users/:id/block", async (req, res) => {
   const userId = parseObjectId(req.params.id, "user ID");
 
@@ -133,24 +132,21 @@ router.patch("/users/:id/block", async (req, res) => {
     { returnDocument: "after" },
   );
 
-  return sendResponse(res, {
-    message: `User ${nextBlocked ? "blocked" : "unblocked"} successfully`,
-    data: formatAdminUser(updated),
-  });
+  return sendSuccess(
+    res,
+    formatAdminUser(updated),
+    `User ${nextBlocked ? "blocked" : "unblocked"} successfully`,
+  );
 });
 
-// List all services with search & status/category filters
+// List all services for moderation
 router.get("/services", async (req, res) => {
   const { search = "", category = "", status = "" } = req.query;
   const filter = {};
 
   if (typeof search === "string" && search.trim()) {
     const regex = new RegExp(escapeRegex(search.trim()), "i");
-    filter.$or = [
-      { serviceName: regex },
-      { location: regex },
-      { category: regex },
-    ];
+    filter.$or = [{ serviceName: regex }, { location: regex }, { category: regex }];
   }
 
   if (
@@ -171,14 +167,10 @@ router.get("/services", async (req, res) => {
     .toArray();
 
   const services = await attachVendorInfo(rawServices);
-
-  return sendResponse(res, {
-    message: "Services retrieved successfully",
-    data: services,
-  });
+  return sendSuccess(res, services, "Services retrieved successfully");
 });
 
-// Approve, reject, or change status of any service
+// Approve or reject a service
 router.patch("/services/:id/status", async (req, res) => {
   const serviceId = parseObjectId(req.params.id, "service ID");
   const nextStatus =
@@ -216,14 +208,10 @@ router.patch("/services/:id/status", async (req, res) => {
   );
 
   const [enriched] = await attachVendorInfo([updated]);
-
-  return sendResponse(res, {
-    message: `Service status updated to ${nextStatus}`,
-    data: enriched,
-  });
+  return sendSuccess(res, enriched, `Service status updated to ${nextStatus}`);
 });
 
-// Delete inappropriate service
+// Delete any inappropriate service
 router.delete("/services/:id", async (req, res) => {
   const serviceId = parseObjectId(req.params.id, "service ID");
   const existing = await servicesCollection.findOne({ _id: serviceId });
@@ -238,13 +226,14 @@ router.delete("/services/:id", async (req, res) => {
     { $set: { status: "cancelled", updatedAt: new Date() } },
   );
 
-  return sendResponse(res, {
-    message: "Service deleted by administrator",
-    data: { id: serviceId.toString() },
-  });
+  return sendSuccess(
+    res,
+    { id: serviceId.toString() },
+    "Service deleted by administrator",
+  );
 });
 
-// Read-only platform transactions list (Admin cannot mutate transactions)
+// Read-only platform subscription transactions
 router.get("/transactions", async (req, res) => {
   const { status = "", search = "" } = req.query;
   const filter = {};
@@ -274,7 +263,7 @@ router.get("/transactions", async (req, res) => {
     .toArray();
   const vendorMap = new Map(vendors.map((v) => [v._id.toString(), v]));
 
-  let formatted = rawTransactions.map((t) => {
+  let list = rawTransactions.map((t) => {
     const v = vendorMap.get(t.vendorId?.toString());
     return {
       _id: t._id.toString(),
@@ -300,7 +289,7 @@ router.get("/transactions", async (req, res) => {
 
   if (typeof search === "string" && search.trim()) {
     const q = search.trim().toLowerCase();
-    formatted = formatted.filter(
+    list = list.filter(
       (t) =>
         t.vendor?.name?.toLowerCase().includes(q) ||
         t.vendor?.businessName?.toLowerCase().includes(q) ||
@@ -309,10 +298,7 @@ router.get("/transactions", async (req, res) => {
     );
   }
 
-  return sendResponse(res, {
-    message: "Transactions retrieved successfully",
-    data: formatted,
-  });
+  return sendSuccess(res, list, "Transactions retrieved successfully");
 });
 
 export default router;

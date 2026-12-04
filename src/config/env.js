@@ -31,3 +31,4 @@ export const env = {
 if (!env.DB_URI) {
   throw new Error("Missing required environment variable: DB_URI");
 }
+

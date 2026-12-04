@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { connectDB } from "../config/db.js";
-import { sendResponse } from "../utils/apiResponse.js";
+import { sendSuccess } from "../utils/apiResponse.js";
 import servicesRoutes from "./services/index.js";
 import bookingsRoutes from "./bookings/index.js";
 import statsRoutes from "./stats/index.js";
@@ -13,13 +13,11 @@ const router = Router();
 
 router.get("/health", async (_req, res) => {
   await connectDB();
-  return sendResponse(res, {
-    message: "WedPlan API is healthy",
-    data: {
-      status: "ok",
-      timestamp: new Date().toISOString(),
-    },
-  });
+  return sendSuccess(
+    res,
+    { status: "ok", timestamp: new Date().toISOString() },
+    "WedPlan API is healthy",
+  );
 });
 
 router.use("/users", usersRoutes);

@@ -40,3 +40,4 @@ export function errorHandler(err, _req, res, _next) {
 
   return res.status(statusCode).json(payload);
 }
+

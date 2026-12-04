@@ -12,7 +12,7 @@ import {
   verifyCustomer,
   verifyVendor,
 } from "../../middleware/auth.js";
-import { sendResponse } from "../../utils/apiResponse.js";
+import { sendSuccess } from "../../utils/apiResponse.js";
 import {
   FREE_ACTIVE_SERVICE_LIMIT,
   isSubscriptionActive,
@@ -20,7 +20,7 @@ import {
 
 const router = Router();
 
-// Vendor Dashboard Overview Stats
+// Vendor dashboard overview stats
 router.get(
   "/vendor",
   checkAuthenticatedUser,
@@ -37,7 +37,7 @@ router.get(
       acceptedBookings,
       rejectedBookings,
       totalBookings,
-      recentBookingsRaw,
+      recentRaw,
     ] = await Promise.all([
       servicesCollection.countDocuments({ vendorId }),
       servicesCollection.countDocuments({
@@ -62,12 +62,8 @@ router.get(
         .toArray(),
     ]);
 
-    const serviceIds = recentBookingsRaw
-      .map((b) => b.serviceId)
-      .filter(Boolean);
-    const customerIds = recentBookingsRaw
-      .map((b) => b.customerId)
-      .filter(Boolean);
+    const serviceIds = recentRaw.map((b) => b.serviceId).filter(Boolean);
+    const customerIds = recentRaw.map((b) => b.customerId).filter(Boolean);
 
     const [services, customers] = await Promise.all([
       servicesCollection
@@ -87,7 +83,7 @@ router.get(
     const serviceMap = new Map(services.map((s) => [s._id.toString(), s]));
     const customerMap = new Map(customers.map((c) => [c._id.toString(), c]));
 
-    const recentBookings = recentBookingsRaw.map((b) => {
+    const recentBookings = recentRaw.map((b) => {
       const s = serviceMap.get(b.serviceId?.toString());
       const c = customerMap.get(b.customerId?.toString());
       return {
@@ -118,9 +114,9 @@ router.get(
 
     const isPremium = isSubscriptionActive(req.user);
 
-    return sendResponse(res, {
-      message: "Vendor dashboard stats retrieved successfully",
-      data: {
+    return sendSuccess(
+      res,
+      {
         totalServices,
         activeServices,
         activeSlotCount,
@@ -134,11 +130,12 @@ router.get(
         maxActiveServices: isPremium ? null : FREE_ACTIVE_SERVICE_LIMIT,
         recentBookings,
       },
-    });
+      "Vendor dashboard stats retrieved successfully",
+    );
   },
 );
 
-// Customer Dashboard Overview Stats
+// Customer dashboard overview stats
 router.get(
   "/customer",
   checkAuthenticatedUser,
@@ -152,7 +149,7 @@ router.get(
       acceptedBookings,
       rejectedBookings,
       cancelledBookings,
-      recentBookingsRaw,
+      recentRaw,
     ] = await Promise.all([
       bookingsCollection.countDocuments({ customerId }),
       bookingsCollection.countDocuments({ customerId, status: "pending" }),
@@ -166,10 +163,8 @@ router.get(
         .toArray(),
     ]);
 
-    const serviceIds = recentBookingsRaw
-      .map((b) => b.serviceId)
-      .filter(Boolean);
-    const vendorIds = recentBookingsRaw.map((b) => b.vendorId).filter(Boolean);
+    const serviceIds = recentRaw.map((b) => b.serviceId).filter(Boolean);
+    const vendorIds = recentRaw.map((b) => b.vendorId).filter(Boolean);
 
     const [services, vendors] = await Promise.all([
       servicesCollection
@@ -189,7 +184,7 @@ router.get(
     const serviceMap = new Map(services.map((s) => [s._id.toString(), s]));
     const vendorMap = new Map(vendors.map((v) => [v._id.toString(), v]));
 
-    const recentBookings = recentBookingsRaw.map((b) => {
+    const recentBookings = recentRaw.map((b) => {
       const s = serviceMap.get(b.serviceId?.toString());
       const v = vendorMap.get(b.vendorId?.toString());
       return {
@@ -217,9 +212,9 @@ router.get(
       };
     });
 
-    return sendResponse(res, {
-      message: "Customer dashboard stats retrieved successfully",
-      data: {
+    return sendSuccess(
+      res,
+      {
         totalBookings,
         pendingBookings,
         acceptedBookings,
@@ -227,11 +222,12 @@ router.get(
         cancelledBookings,
         recentBookings,
       },
-    });
+      "Customer dashboard stats retrieved successfully",
+    );
   },
 );
 
-// Admin Dashboard Overview Stats
+// Admin dashboard overview stats
 router.get(
   "/admin",
   checkAuthenticatedUser,
@@ -245,8 +241,8 @@ router.get(
       pendingServices,
       totalTransactions,
       recentUsersRaw,
-      recentPendingServicesRaw,
-      recentTransactionsRaw,
+      recentPendingRaw,
+      recentTxRaw,
     ] = await Promise.all([
       usersCollection.countDocuments({}),
       usersCollection.countDocuments({ role: "vendor" }),
@@ -279,18 +275,14 @@ router.get(
         .sort({ createdAt: -1 })
         .limit(5)
         .toArray(),
-      transactionsCollection
-        .find({})
-        .sort({ createdAt: -1 })
-        .limit(5)
-        .toArray(),
+      transactionsCollection.find({}).sort({ createdAt: -1 }).limit(5).toArray(),
     ]);
 
     const vendorIds = Array.from(
       new Set(
         [
-          ...recentPendingServicesRaw.map((s) => s.vendorId?.toString()),
-          ...recentTransactionsRaw.map((t) => t.vendorId?.toString()),
+          ...recentPendingRaw.map((s) => s.vendorId?.toString()),
+          ...recentTxRaw.map((t) => t.vendorId?.toString()),
         ].filter((id) => id && ObjectId.isValid(id)),
       ),
     ).map((id) => new ObjectId(id));
@@ -303,9 +295,9 @@ router.get(
       .toArray();
     const vendorMap = new Map(vendors.map((v) => [v._id.toString(), v]));
 
-    return sendResponse(res, {
-      message: "Admin dashboard stats retrieved successfully",
-      data: {
+    return sendSuccess(
+      res,
+      {
         totalUsers,
         totalVendors,
         totalCustomers,
@@ -320,7 +312,7 @@ router.get(
           isBlocked: Boolean(u.isBlocked),
           createdAt: u.createdAt,
         })),
-        recentPendingServices: recentPendingServicesRaw.map((s) => {
+        recentPendingServices: recentPendingRaw.map((s) => {
           const v = vendorMap.get(s.vendorId?.toString());
           return {
             id: s._id.toString(),
@@ -332,7 +324,7 @@ router.get(
             vendorName: v ? v.businessName || v.name : "Unknown",
           };
         }),
-        recentTransactions: recentTransactionsRaw.map((t) => {
+        recentTransactions: recentTxRaw.map((t) => {
           const v = vendorMap.get(t.vendorId?.toString());
           return {
             id: t._id.toString(),
@@ -346,7 +338,8 @@ router.get(
           };
         }),
       },
-    });
+      "Admin dashboard stats retrieved successfully",
+    );
   },
 );
 

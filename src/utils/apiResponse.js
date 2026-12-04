@@ -1,14 +1,25 @@
-export function sendResponse(
+// Every successful response has the same shape:
+//   { success: true, message: "...", data: ... }
+//
+// Every error response has the same shape (see middleware/errorHandler.js):
+//   { success: false, message: "..." }
+
+export function sendSuccess(
   res,
-  { statusCode = 200, success = true, message = "Success", data = null, meta = null },
+  data = null,
+  message = "Success",
+  statusCode = 200,
+  meta = null,
 ) {
   const payload = {
-    success,
+    success: true,
     message,
     data,
   };
+
   if (meta) {
     payload.meta = meta;
   }
+
   return res.status(statusCode).json(payload);
 }

@@ -16,3 +16,4 @@ export function getStripe() {
   }
   return stripeInstance;
 }
+

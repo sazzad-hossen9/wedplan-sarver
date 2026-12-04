@@ -242,3 +242,4 @@ export function validateProfileInput(body = {}, role = "customer") {
 
   return update;
 }
+

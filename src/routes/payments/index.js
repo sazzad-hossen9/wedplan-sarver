@@ -4,7 +4,7 @@ import { env } from "../../config/env.js";
 import { getStripe } from "../../config/stripe.js";
 import { checkAuthenticatedUser, verifyVendor } from "../../middleware/auth.js";
 import { ApiError } from "../../utils/ApiError.js";
-import { sendResponse } from "../../utils/apiResponse.js";
+import { sendSuccess } from "../../utils/apiResponse.js";
 import {
   PREMIUM_PRICE_CENTS,
   isSubscriptionActive,
@@ -12,12 +12,13 @@ import {
 
 const router = Router();
 
-// Vendor: create Stripe Checkout Session for Premium subscription (for themselves only)
+// Vendor: start Stripe Checkout for the Premium plan ($9.99 / month)
 router.post(
   "/create-checkout-session",
   checkAuthenticatedUser,
   verifyVendor,
   async (req, res) => {
+    // Step 1: Make sure a vendor cannot pay on behalf of another vendor
     if (req.body?.vendorId && String(req.body.vendorId) !== req.user.id) {
       throw new ApiError(
         403,
@@ -29,6 +30,7 @@ router.post(
       throw new ApiError(400, "You already have an active Premium subscription");
     }
 
+    // Step 2: Create Stripe Checkout Session in subscription mode
     const stripe = getStripe();
 
     const sessionParams = {
@@ -39,9 +41,7 @@ router.post(
           price_data: {
             currency: "usd",
             unit_amount: PREMIUM_PRICE_CENTS,
-            recurring: {
-              interval: "month",
-            },
+            recurring: { interval: "month" },
             product_data: {
               name: "WedPlan Premium Vendor",
               description:
@@ -73,18 +73,16 @@ router.post(
 
     const session = await stripe.checkout.sessions.create(sessionParams);
 
-    return sendResponse(res, {
-      statusCode: 201,
-      message: "Stripe Checkout session created",
-      data: {
-        sessionId: session.id,
-        url: session.url,
-      },
-    });
+    return sendSuccess(
+      res,
+      { sessionId: session.id, url: session.url },
+      "Stripe Checkout session created",
+      201,
+    );
   },
 );
 
-// Vendor: read-only subscription status and own transaction history
+// Vendor: check current plan & past payment history
 router.get(
   "/subscription",
   checkAuthenticatedUser,
@@ -100,9 +98,9 @@ router.get(
 
     const isPremium = isSubscriptionActive(user || req.user);
 
-    return sendResponse(res, {
-      message: "Subscription status retrieved successfully",
-      data: {
+    return sendSuccess(
+      res,
+      {
         subscriptionPlan: isPremium ? "premium" : "free",
         subscriptionExpiresAt: user?.subscriptionExpiresAt || null,
         isPremium,
@@ -117,12 +115,13 @@ router.get(
           createdAt: t.createdAt,
         })),
       },
-    });
+      "Subscription status retrieved successfully",
+    );
   },
 );
 
-// Vendor: read-only check whether verified webhook confirmed a checkout session
-// NEVER mutates subscriptionPlan — activation happens strictly in the Stripe webhook
+// Vendor: read-only status check after returning from Stripe Checkout
+// Activation happens ONLY in the signed Stripe webhook (/api/webhooks/stripe)
 router.get(
   "/session/:sessionId",
   checkAuthenticatedUser,
@@ -142,13 +141,14 @@ router.get(
     ]);
 
     const isPremium = isSubscriptionActive(user || req.user);
+    const confirmed = Boolean(
+      (transaction && transaction.status === "paid") || isPremium,
+    );
 
-    return sendResponse(res, {
-      message: transaction
-        ? "Payment confirmed via Stripe webhook"
-        : "Waiting for Stripe webhook confirmation",
-      data: {
-        confirmed: Boolean(transaction && transaction.status === "paid"),
+    return sendSuccess(
+      res,
+      {
+        confirmed,
         subscriptionPlan: isPremium ? "premium" : "free",
         subscriptionExpiresAt: user?.subscriptionExpiresAt || null,
         transaction: transaction
@@ -162,11 +162,14 @@ router.get(
             }
           : null,
       },
-    });
+      confirmed
+        ? "Payment confirmed via Stripe webhook"
+        : "Waiting for Stripe webhook confirmation",
+    );
   },
 );
 
-// Vendor: cancel active Stripe subscription at end of billing period
+// Vendor: cancel active Stripe subscription at period end
 router.post(
   "/cancel-subscription",
   checkAuthenticatedUser,
@@ -183,16 +186,15 @@ router.post(
       { cancel_at_period_end: true },
     );
 
-    return sendResponse(res, {
-      message:
-        "Subscription scheduled to cancel at the end of the current billing period",
-      data: {
+    return sendSuccess(
+      res,
+      {
         cancelAtPeriodEnd: Boolean(updatedSub.cancel_at_period_end),
         subscriptionExpiresAt: user.subscriptionExpiresAt || null,
       },
-    });
+      "Subscription scheduled to cancel at the end of the current billing period",
+    );
   },
 );
 
 export default router;
-

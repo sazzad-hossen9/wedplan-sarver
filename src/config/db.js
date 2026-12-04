@@ -1,23 +1,24 @@
 import { MongoClient } from "mongodb";
 import { env } from "./env.js";
 
+// Same database name the frontend (Better Auth) uses.
 export const DB_NAME = env.DB_NAME;
 
-const globalCache = globalThis.__wedplanMongoCache || {
-  client: new MongoClient(env.DB_URI, {
-    maxPoolSize: 10,
-  }),
+// Reuse one MongoClient across serverless invocations (Vercel).
+const mongoCache = globalThis.__wedplanMongoCache || {
+  client: new MongoClient(env.DB_URI, { maxPoolSize: 10 }),
   connectPromise: null,
-  indexesEnsured: false,
+  indexesReady: false,
 };
-globalThis.__wedplanMongoCache = globalCache;
+globalThis.__wedplanMongoCache = mongoCache;
 
-const client = globalCache.client;
+const client = mongoCache.client;
 let db = client.db(DB_NAME);
 
-export async function ensureIndexes() {
-  if (globalCache.indexesEnsured) return;
-  globalCache.indexesEnsured = true;
+async function ensureIndexes() {
+  if (mongoCache.indexesReady) return;
+  mongoCache.indexesReady = true;
+
   await Promise.all([
     servicesCollection.createIndex({ vendorId: 1, createdAt: -1 }),
     servicesCollection.createIndex({ status: 1, isActive: 1, category: 1, price: 1 }),
@@ -32,9 +33,10 @@ export async function ensureIndexes() {
   ]);
 }
 
+// Opens the connection and checks it with a ping.
 export async function connectDB() {
-  if (!globalCache.connectPromise) {
-    globalCache.connectPromise = client
+  if (!mongoCache.connectPromise) {
+    mongoCache.connectPromise = client
       .connect()
       .then(async () => {
         db = client.db(DB_NAME);
@@ -43,19 +45,20 @@ export async function connectDB() {
         return db;
       })
       .catch((err) => {
-        globalCache.connectPromise = null;
-        globalCache.indexesEnsured = false;
+        mongoCache.connectPromise = null;
+        mongoCache.indexesReady = false;
         throw err;
       });
   }
-  return globalCache.connectPromise;
+
+  return mongoCache.connectPromise;
 }
 
 export function getDB() {
   return db;
 }
 
-// Better Auth stores users in the singular "user" collection
+// Better Auth saves users in the "user" collection.
 export const usersCollection = db.collection("user");
 export const jwksCollection = db.collection("jwks");
 export const servicesCollection = db.collection("services");
@@ -63,7 +66,7 @@ export const bookingsCollection = db.collection("bookings");
 export const transactionsCollection = db.collection("transactions");
 
 export async function closeDB() {
-  globalCache.connectPromise = null;
-  globalCache.indexesEnsured = false;
+  mongoCache.connectPromise = null;
+  mongoCache.indexesReady = false;
   await client.close();
 }

@@ -42,3 +42,4 @@ export async function resolveEffectiveSubscription(user) {
     subscriptionExpiresAt: user.subscriptionExpiresAt || null,
   };
 }
+
