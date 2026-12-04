@@ -77,17 +77,17 @@ async function upsertBetterAuthUser(db, userSpec, passwordHash) {
 }
 
 async function seedPlatform() {
-  const demoPassword = process.env.SEED_USER_PASSWORD;
-  if (
-    !demoPassword ||
-    demoPassword.length < 6 ||
-    !/[A-Z]/.test(demoPassword) ||
-    !/[a-z]/.test(demoPassword)
-  ) {
+  const demoPassword = (process.env.SEED_USER_PASSWORD || "").trim();
+  if (demoPassword.length < 6) {
     console.error(
-      "Set SEED_USER_PASSWORD in .env (min 6 chars, 1 uppercase, 1 lowercase) before running seed:demo.",
+      "Set SEED_USER_PASSWORD in .env (at least 6 characters) before running seed:demo.",
     );
     process.exit(1);
+  }
+  if (!/[A-Z]/.test(demoPassword) || !/[a-z]/.test(demoPassword)) {
+    console.warn(
+      "Note: SEED_USER_PASSWORD does not contain both uppercase and lowercase letters.",
+    );
   }
 
   await connectDB();

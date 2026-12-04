@@ -42,11 +42,14 @@ async function seedAdmin() {
     process.exit(1);
   }
 
-  if (password.length < 6 || !/[A-Z]/.test(password) || !/[a-z]/.test(password)) {
-    console.error(
-      "ADMIN_PASSWORD must be at least 6 characters with one uppercase and one lowercase letter.",
-    );
+  if (password.length < 6) {
+    console.error("ADMIN_PASSWORD must be at least 6 characters.");
     process.exit(1);
+  }
+  if (!/[A-Z]/.test(password) || !/[a-z]/.test(password)) {
+    console.warn(
+      "Note: ADMIN_PASSWORD does not contain both uppercase and lowercase letters (Sign Up requires both).",
+    );
   }
 
   await connectDB();
@@ -129,3 +132,4 @@ seedAdmin()
   .finally(async () => {
     await closeDB();
   });
+
