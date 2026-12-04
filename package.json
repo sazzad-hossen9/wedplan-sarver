@@ -17,7 +17,8 @@
     "dev": "node --watch src/index.js",
     "seed:admin": "node scripts/seed-admin.js",
     "seed:demo": "node scripts/seed-platform.js",
-    "test": "node scripts/test-api.js"
+    "test": "node scripts/test-api.js",
+    "test:webhook": "node scripts/test-stripe-webhook.js"
   },
   "keywords": [],
   "author": "",
