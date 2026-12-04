@@ -6,6 +6,7 @@ import {
   connectDB,
   getDB,
   servicesCollection,
+  testimonialsCollection,
 } from "../src/config/db.js";
 
 const SCRYPT_CONFIG = { N: 16384, r: 16, p: 1, dkLen: 64 };
@@ -525,8 +526,76 @@ async function seedPlatform() {
     }
   }
 
+  // Seed initial testimonials (idempotent)
+  const testimonialSpecs = [
+    {
+      user: customers.sarah,
+      name: "Sarah & Karim Ahmed",
+      roleLabel: "Autumn Garden Wedding",
+      image: "/images/avatars/avatar-1.jpg",
+      rating: 5,
+      quote:
+        "WedPlan helped us find our botanical garden venue, floral studio, and documentary photographer in one peaceful weekend. Tracking every request in one dashboard removed all the stress.",
+    },
+    {
+      user: vendors.floral,
+      name: "Elena Rostova",
+      roleLabel: "Olive & Ivory Floral Studio",
+      image: "/images/avatars/avatar-5.jpg",
+      rating: 5,
+      quote:
+        "As a wedding florist, the Premium Vendor badge and unlimited service slots brought us three booked spring weddings in our first month.",
+    },
+    {
+      user: customers.daniel,
+      name: "Daniel & Maya Morales",
+      roleLabel: "Vineyard Celebration",
+      image: "/images/avatars/avatar-2.jpg",
+      rating: 5,
+      quote:
+        "Clear pricing, transparent booking statuses, and genuinely verified vendors. Every team we booked through WedPlan delivered beyond our expectations.",
+    },
+    {
+      user: customers.nadia,
+      name: "Nadia & Tariq Rahman",
+      roleLabel: "Conservatory Reception",
+      image: "/images/avatars/avatar-3.jpg",
+      rating: 5,
+      quote:
+        "From our bridal makeup trial to the reception tablescapes, every vendor responded quickly and kept our wedding timeline effortless.",
+    },
+    {
+      user: vendors.photo,
+      name: "Lucas Vance",
+      roleLabel: "Vance Heirloom Photography",
+      image: "/images/avatars/avatar-4.jpg",
+      rating: 5,
+      quote:
+        "Having all couple inquiries organized by event date and location makes managing our wedding calendar so much smoother.",
+    },
+  ];
+
+  for (const spec of testimonialSpecs) {
+    const exists = await testimonialsCollection.findOne({
+      name: spec.name,
+      quote: spec.quote,
+    });
+    if (!exists) {
+      await testimonialsCollection.insertOne({
+        userId: spec.user?._id || null,
+        name: spec.name,
+        roleLabel: spec.roleLabel,
+        image: spec.image,
+        rating: spec.rating,
+        quote: spec.quote,
+        createdAt: new Date(),
+      });
+      console.log(`Created testimonial: ${spec.name}`);
+    }
+  }
+
   console.log(
-    `\nDemo seed complete for database "${env.DB_NAME}"! All 6 categories, statuses, and sample bookings are ready.`,
+    `\nDemo seed complete for database "${env.DB_NAME}"! All 6 categories, statuses, sample bookings, and testimonials are ready.`,
   );
 }
 

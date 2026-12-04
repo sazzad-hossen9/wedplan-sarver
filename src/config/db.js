@@ -30,6 +30,7 @@ async function ensureIndexes() {
       { stripeSessionId: 1 },
       { unique: true, sparse: true },
     ),
+    testimonialsCollection.createIndex({ createdAt: -1 }),
   ]);
 }
 
@@ -64,6 +65,7 @@ export const jwksCollection = db.collection("jwks");
 export const servicesCollection = db.collection("services");
 export const bookingsCollection = db.collection("bookings");
 export const transactionsCollection = db.collection("transactions");
+export const testimonialsCollection = db.collection("testimonials");
 
 export async function closeDB() {
   mongoCache.connectPromise = null;

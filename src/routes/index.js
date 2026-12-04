@@ -8,6 +8,7 @@ import adminRoutes from "./admin/index.js";
 import usersRoutes from "./users/index.js";
 import uploadRoutes from "./upload/index.js";
 import paymentsRoutes from "./payments/index.js";
+import testimonialsRoutes from "./testimonials/index.js";
 
 const router = Router();
 
@@ -27,5 +28,6 @@ router.use("/stats", statsRoutes);
 router.use("/admin", adminRoutes);
 router.use("/upload", uploadRoutes);
 router.use("/payments", paymentsRoutes);
+router.use("/testimonials", testimonialsRoutes);
 
 export default router;
